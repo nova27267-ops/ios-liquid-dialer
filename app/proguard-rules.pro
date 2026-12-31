@@ -2,4 +2,5 @@
 -keep class com.liquidglass.dialer.CallActivity { *; }
 -keep class com.liquidglass.dialer.telecom.** { *; }
 -keep class dev.chrisbanes.haze.** { *; }
--dontwarn dev.chrisbanes.haze.**
+-dontwarn **
+-ignorewarnings

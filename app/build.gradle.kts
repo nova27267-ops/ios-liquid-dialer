@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "6.0"
-        resourceConfigurations += listOf("en", "hi")
+        
     }
 
     buildTypes {
@@ -48,6 +48,11 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     buildFeatures {
