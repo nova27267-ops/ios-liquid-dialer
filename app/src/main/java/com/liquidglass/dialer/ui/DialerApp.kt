@@ -100,8 +100,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import com.liquidglass.dialer.data.CallLogEntry
-import com.liquidglass.dialer.data.ContactEntry
+import com.liquidglass.dialer.data.RecentCallItem
+import com.liquidglass.dialer.data.ContactItem
 import com.liquidglass.dialer.data.DialerPrefs
 import com.liquidglass.dialer.data.DialerSettingsState
 import com.liquidglass.dialer.data.GlassStyle
@@ -164,8 +164,8 @@ fun DialerApp(
     var activeContactCard by remember { mutableStateOf<ContactCardData?>(null) }
 
     var dialText by remember(initialNumber) { mutableStateOf(initialNumber) }
-    var callLogs by remember { mutableStateOf<List<CallLogEntry>>(emptyList()) }
-    var contacts by remember { mutableStateOf<List<ContactEntry>>(emptyList()) }
+    var callLogs by remember { mutableStateOf<List<RecentCallItem>>(emptyList()) }
+    var contacts by remember { mutableStateOf<List<ContactItem>>(emptyList()) }
 
     val hazeState = remember { HazeState() }
 
@@ -195,7 +195,7 @@ fun DialerApp(
     LaunchedEffect(hasPermissions, selectedTab, isSearchOpen) {
         if (hasPermissions) {
             withContext(Dispatchers.IO) {
-                callLogs = PhoneRepository.loadCallLogs(context)
+                callLogs = PhoneRepository.loadRecentCalls(context)
                 contacts = PhoneRepository.loadContacts(context)
             }
         }
@@ -208,8 +208,7 @@ fun DialerApp(
             onRequestPermissions()
             return
         }
-        val ok = CallManager.placeOutgoingCall(context, clean)
-        if (!ok) Toast.makeText(context, "Unable to place call", Toast.LENGTH_SHORT).show()
+        CallManager.placeCall(context, clean, onRequestPermissions)
     }
 
     fun openAddContact(number: String) {
@@ -410,8 +409,8 @@ fun DialerApp(
 @Composable
 private fun GlobalSearchScreen(
     query: String,
-    contacts: List<ContactEntry>,
-    callLogs: List<CallLogEntry>,
+    contacts: List<ContactItem>,
+    callLogs: List<RecentCallItem>,
     palette: ApplePalette,
     hazeState: HazeState,
     onCall: (String) -> Unit,
@@ -534,8 +533,8 @@ private fun GlobalSearchScreen(
 
 @Composable
 private fun AppleCallsScreen(
-    callLogs: List<CallLogEntry>,
-    contacts: List<ContactEntry>,
+    callLogs: List<RecentCallItem>,
+    contacts: List<ContactItem>,
     settings: DialerSettingsState,
     isDefaultDialer: Boolean,
     hasPermissions: Boolean,
@@ -686,11 +685,7 @@ private fun AppleCallsScreen(
             } else {
                 items(filteredLogs, key = { it.id }) { log ->
                     val isMissed = log.type == 3
-                    val timeText = DateUtils.getRelativeTimeSpanString(
-                        log.dateMillis,
-                        System.currentTimeMillis(),
-                        DateUtils.MINUTE_IN_MILLIS
-                    ).toString()
+                    val timeText = log.formattedTime
 
                     Row(
                         modifier = Modifier
@@ -774,7 +769,7 @@ private fun AppleCallsScreen(
 
 @Composable
 private fun AppleContactsScreen(
-    contacts: List<ContactEntry>,
+    contacts: List<ContactItem>,
     settings: DialerSettingsState,
     hasPermissions: Boolean,
     palette: ApplePalette,
@@ -913,7 +908,7 @@ private fun AppleContactsScreen(
 @Composable
 private fun AppleKeypadScreen(
     dialText: String,
-    contacts: List<ContactEntry>,
+    contacts: List<ContactItem>,
     palette: ApplePalette,
     settings: DialerSettingsState,
     toneGenerator: ToneGenerator?,
