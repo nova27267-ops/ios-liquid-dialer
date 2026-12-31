@@ -1,10 +1,18 @@
 package com.liquidglass.dialer
 
+import android.content.Context
 import android.os.Bundle
+import android.os.PowerManager
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +29,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -39,29 +50,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liquidglass.dialer.data.DialerPrefs
+import com.liquidglass.dialer.data.ThemeMode
 import com.liquidglass.dialer.telecom.CallManager
 import com.liquidglass.dialer.telecom.SimpleCallState
-import com.liquidglass.dialer.ui.LiquidAuroraBackground
-import com.liquidglass.dialer.ui.LiquidGlassDialButton
-import com.liquidglass.dialer.ui.SlideToAnswerGlassPill
-import com.liquidglass.dialer.ui.liquidGlass
+import com.liquidglass.dialer.ui.AppleKeypadButton
+import com.liquidglass.dialer.ui.ApplePalette
+import com.liquidglass.dialer.ui.CallPosterBackdrop
+import com.liquidglass.dialer.ui.SlideToAnswerLiquidPill
+import com.liquidglass.dialer.ui.iosLiquidGlass
+import com.liquidglass.dialer.ui.iosTintedGlassButton
+import com.liquidglass.dialer.ui.rememberApplePalette
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 class CallActivity : ComponentActivity() {
+
+    private var proximityWakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        DialerPrefs.load(this)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        acquireProximityLock()
 
         setContent {
             val state by CallManager.uiState.collectAsState()
+            val settings by DialerPrefs.state.collectAsState()
+            val palette = rememberApplePalette(ThemeMode.NIGHT, settings.glassStyle)
 
             LaunchedEffect(state.state) {
                 if (state.state == SimpleCallState.DISCONNECTED || state.state == SimpleCallState.IDLE) {
@@ -70,7 +96,10 @@ class CallActivity : ComponentActivity() {
                 }
             }
 
-            LiquidCallScreen(
+            AppleCallScreen(
+                palette = palette,
+                slideToAnswer = settings.slideToAnswer,
+                hapticEnabled = settings.hapticFeedback,
                 callerName = state.callerName.ifBlank { state.phoneNumber.ifBlank { "Unknown" } },
                 phoneNumber = state.phoneNumber,
                 callState = state.state,
@@ -81,10 +110,42 @@ class CallActivity : ComponentActivity() {
             )
         }
     }
+
+    override fun onDestroy() {
+        releaseProximityLock()
+        super.onDestroy()
+    }
+
+    private fun acquireProximityLock() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                proximityWakeLock = pm.newWakeLock(
+                    PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                    "LiquidGlassDialer:Proximity"
+                )
+                proximityWakeLock?.acquire(60 * 60 * 1000L)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseProximityLock() {
+        try {
+            if (proximityWakeLock?.isHeld == true) {
+                proximityWakeLock?.release()
+            }
+        } catch (_: Exception) {
+        }
+        proximityWakeLock = null
+    }
 }
 
 @Composable
-private fun LiquidCallScreen(
+private fun AppleCallScreen(
+    palette: ApplePalette,
+    slideToAnswer: Boolean,
+    hapticEnabled: Boolean,
     callerName: String,
     phoneNumber: String,
     callState: SimpleCallState,
@@ -93,8 +154,17 @@ private fun LiquidCallScreen(
     isSpeakerOn: Boolean,
     isOnHold: Boolean
 ) {
+    val context = LocalContext.current
     var elapsedSec by remember { mutableLongStateOf(0L) }
     var showKeypad by remember { mutableStateOf(false) }
+    var showQuickReplies by remember { mutableStateOf(false) }
+
+    val pulse by rememberInfiniteTransition(label = "callPulse").animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+        label = "pulse"
+    )
 
     LaunchedEffect(callState, connectTimeMillis) {
         while (callState == SimpleCallState.ACTIVE) {
@@ -105,65 +175,90 @@ private fun LiquidCallScreen(
     }
 
     val statusText = when (callState) {
-        SimpleCallState.RINGING -> "Incoming Call"
-        SimpleCallState.DIALING -> "Calling..."
-        SimpleCallState.CONNECTING -> "Connecting..."
-        SimpleCallState.HOLDING -> "On Hold"
-        SimpleCallState.DISCONNECTED -> "Call Ended"
-        SimpleCallState.ACTIVE -> String.format("%02d:%02d", elapsedSec / 60, elapsedSec % 60)
+        SimpleCallState.RINGING -> "mobile"
+        SimpleCallState.DIALING -> "calling..."
+        SimpleCallState.CONNECTING -> "connecting..."
+        SimpleCallState.HOLDING -> "on hold"
+        SimpleCallState.DISCONNECTED -> "call ended"
+        SimpleCallState.ACTIVE -> String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
         SimpleCallState.IDLE -> ""
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        LiquidAuroraBackground(isCallScreen = true)
+        CallPosterBackdrop()
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 28.dp, vertical = 24.dp),
+                .padding(horizontal = 28.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = 36.dp)
+                modifier = Modifier.padding(top = 26.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(96.dp)
-                        .liquidGlass(shape = CircleShape, fillAlpha = 0.22f, borderAlpha = 0.6f)
-                ) {
-                    Text(
-                        text = callerName.firstOrNull()?.uppercase() ?: "#",
-                        color = Color.White,
-                        fontSize = 38.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = statusText,
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = callerName,
                     color = Color.White,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 35.sp,
+                    fontWeight = FontWeight.Bold
                 )
                 if (phoneNumber.isNotBlank() && phoneNumber != callerName) {
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = phoneNumber,
                         color = Color.White.copy(alpha = 0.72f),
                         fontSize = 15.sp
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = statusText,
-                    color = Color(0xFFBAE6FD),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Spacer(Modifier.height(20.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(94.dp)
+                        .scale(if (callState == SimpleCallState.RINGING) pulse else 1f)
+                        .iosLiquidGlass(palette = palette, shape = CircleShape)
+                ) {
+                    Text(
+                        text = callerName.firstOrNull()?.uppercase() ?: "#",
+                        color = Color.White,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = showQuickReplies && callState == SimpleCallState.RINGING) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    listOf(
+                        "Sorry, I can't talk right now.",
+                        "I'm on my way.",
+                        "Can I call you later?"
+                    ).forEach { msg ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .iosLiquidGlass(palette = palette, shape = RoundedCornerShape(20.dp))
+                                .clickable { CallManager.rejectWithSms(context, msg) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(msg, color = Color.White, fontSize = 14.sp)
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(visible = showKeypad && callState != SimpleCallState.RINGING) {
@@ -179,10 +274,12 @@ private fun LiquidCallScreen(
                     ).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             row.forEach { d ->
-                                LiquidGlassDialButton(
+                                AppleKeypadButton(
                                     digit = d,
                                     letters = "",
-                                    size = 64.dp,
+                                    palette = palette,
+                                    hapticEnabled = hapticEnabled,
+                                    size = 62.dp,
                                     onClick = { CallManager.playDtmf(d[0]) }
                                 )
                             }
@@ -195,83 +292,66 @@ private fun LiquidCallScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 18.dp)
+                    .padding(bottom = 16.dp)
             ) {
                 if (callState == SimpleCallState.RINGING) {
-                    SlideToAnswerGlassPill(
-                        onAnswered = { CallManager.answer() }
-                    )
-                    Spacer(Modifier.height(22.dp))
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .liquidGlass(
-                                shape = CircleShape,
-                                tint = Color(0xFFEF4444),
-                                fillAlpha = 0.78f,
-                                borderAlpha = 0.85f
-                            )
-                            .clickable { CallManager.rejectOrHangup() }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CallEnd,
-                            contentDescription = "Decline",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp)
-                        )
+                    CallGlassAction(Icons.Rounded.Message, "Message", showQuickReplies, palette) {
+                        showQuickReplies = !showQuickReplies
+                    }
+                    Spacer(Modifier.height(16.dp))
+
+                    if (slideToAnswer) {
+                        SlideToAnswerLiquidPill(palette = palette, onAnswered = { CallManager.answer() })
+                        Spacer(Modifier.height(20.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(74.dp)
+                                .iosTintedGlassButton(palette.iosRed, CircleShape)
+                                .clickable { CallManager.rejectOrHangup() }
+                        ) {
+                            Icon(Icons.Rounded.CallEnd, "Decline", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                    } else {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(74.dp)
+                                    .iosTintedGlassButton(palette.iosRed, CircleShape)
+                                    .clickable { CallManager.rejectOrHangup() }
+                            ) {
+                                Icon(Icons.Rounded.CallEnd, "Decline", tint = Color.White, modifier = Modifier.size(32.dp))
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(74.dp)
+                                    .iosTintedGlassButton(palette.iosGreen, CircleShape)
+                                    .clickable { CallManager.answer() }
+                            ) {
+                                Icon(Icons.Rounded.Call, "Answer", tint = Color.White, modifier = Modifier.size(32.dp))
+                            }
+                        }
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        CallControlGlassButton(
-                            icon = Icons.Rounded.MicOff,
-                            label = "Mute",
-                            active = isMuted,
-                            onClick = { CallManager.toggleMute() }
-                        )
-                        CallControlGlassButton(
-                            icon = Icons.Rounded.Dialpad,
-                            label = "Keypad",
-                            active = showKeypad,
-                            onClick = { showKeypad = !showKeypad }
-                        )
-                        CallControlGlassButton(
-                            icon = Icons.Rounded.VolumeUp,
-                            label = "Speaker",
-                            active = isSpeakerOn,
-                            onClick = { CallManager.toggleSpeaker() }
-                        )
-                        CallControlGlassButton(
-                            icon = Icons.Rounded.Pause,
-                            label = "Hold",
-                            active = isOnHold,
-                            onClick = { CallManager.toggleHold() }
-                        )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        CallGlassAction(Icons.Rounded.MicOff, "Mute", isMuted, palette) { CallManager.toggleMute() }
+                        CallGlassAction(Icons.Rounded.Dialpad, "Keypad", showKeypad, palette) { showKeypad = !showKeypad }
+                        CallGlassAction(Icons.Rounded.VolumeUp, "Speaker", isSpeakerOn, palette) { CallManager.toggleSpeaker() }
+                        CallGlassAction(Icons.Rounded.Pause, "Hold", isOnHold, palette) { CallManager.toggleHold() }
                     }
 
-                    Spacer(Modifier.height(30.dp))
+                    Spacer(Modifier.height(26.dp))
 
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(76.dp)
-                            .liquidGlass(
-                                shape = CircleShape,
-                                tint = Color(0xFFEF4444),
-                                fillAlpha = 0.80f,
-                                borderAlpha = 0.90f
-                            )
+                            .size(74.dp)
+                            .iosTintedGlassButton(palette.iosRed, CircleShape)
                             .clickable { CallManager.rejectOrHangup() }
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CallEnd,
-                            contentDescription = "End Call",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
+                        Icon(Icons.Rounded.CallEnd, "End Call", tint = Color.White, modifier = Modifier.size(34.dp))
                     }
                 }
             }
@@ -280,10 +360,11 @@ private fun LiquidCallScreen(
 }
 
 @Composable
-private fun CallControlGlassButton(
+private fun CallGlassAction(
     icon: ImageVector,
     label: String,
     active: Boolean,
+    palette: ApplePalette,
     onClick: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -291,26 +372,20 @@ private fun CallControlGlassButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(64.dp)
-                .liquidGlass(
-                    shape = CircleShape,
-                    tint = Color.White,
-                    fillAlpha = if (active) 0.85f else 0.16f,
-                    borderAlpha = if (active) 0.95f else 0.45f
+                .then(
+                    if (active) Modifier.iosTintedGlassButton(Color.White, CircleShape)
+                    else Modifier.iosLiquidGlass(palette = palette, shape = CircleShape)
                 )
                 .clickable(onClick = onClick)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) Color(0xFF0F172A) else Color.White,
-                modifier = Modifier.size(26.dp)
+                tint = if (active) Color.Black else Color.White,
+                modifier = Modifier.size(25.dp)
             )
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            color = Color.White.copy(alpha = 0.85f),
-            fontSize = 12.sp
-        )
+        Text(label, color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)
     }
 }

@@ -2,13 +2,16 @@ package com.liquidglass.dialer.telecom
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.liquidglass.dialer.data.PhoneRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,13 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 enum class SimpleCallState {
-    IDLE,
-    RINGING,
-    DIALING,
-    CONNECTING,
-    ACTIVE,
-    HOLDING,
-    DISCONNECTED
+    IDLE, RINGING, DIALING, CONNECTING, ACTIVE, HOLDING, DISCONNECTED
 }
 
 data class CallUiState(
@@ -46,6 +43,9 @@ object CallManager {
 
     private val callCallback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
+            if (state != Call.STATE_RINGING) {
+                inCallService?.stopIncomingAlerts()
+            }
             updateFromCall(call, state)
         }
     }
@@ -114,15 +114,48 @@ object CallManager {
     }
 
     fun answer() {
+        inCallService?.stopIncomingAlerts()
         currentCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
     }
 
     fun rejectOrHangup() {
+        inCallService?.stopIncomingAlerts()
         val call = currentCall ?: return
         if (call.details.state == Call.STATE_RINGING) {
             call.reject(false, null)
         } else {
             call.disconnect()
+        }
+    }
+
+    fun rejectWithSms(context: Context, message: String) {
+        val number = _uiState.value.phoneNumber
+        rejectOrHangup()
+        openSms(context, number, message)
+    }
+
+    fun openSms(context: Context, number: String, body: String = "") {
+        if (number.isBlank()) return
+        try {
+            val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(number)}")).apply {
+                if (body.isNotEmpty()) putExtra("sms_body", body)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(smsIntent)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun openAddContact(context: Context, number: String) {
+        if (number.isBlank()) return
+        try {
+            val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
+                type = ContactsContract.RawContacts.CONTENT_TYPE
+                putExtra(ContactsContract.Intents.Insert.PHONE, number)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
         }
     }
 
@@ -143,11 +176,7 @@ object CallManager {
 
     fun toggleHold() {
         val call = currentCall ?: return
-        if (_uiState.value.isOnHold) {
-            call.unhold()
-        } else {
-            call.hold()
-        }
+        if (_uiState.value.isOnHold) call.unhold() else call.hold()
     }
 
     fun playDtmf(digit: Char) {
@@ -156,16 +185,33 @@ object CallManager {
         call.stopDtmfTone()
     }
 
-    fun placeCall(context: Context, rawNumber: String) {
+    fun placeCall(context: Context, rawNumber: String, onNeedPermission: () -> Unit = {}) {
         val number = rawNumber.trim()
         if (number.isEmpty()) return
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
+
+        val hasCallPermission = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (!hasCallPermission) {
+            Toast.makeText(context, "Phone permission required to dial", Toast.LENGTH_SHORT).show()
+            onNeedPermission()
             return
         }
-        val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
-        val uri = Uri.fromParts("tel", number, null)
-        telecomManager.placeCall(uri, Bundle())
+
+        val encodedUri = Uri.parse("tel:${Uri.encode(number)}")
+        try {
+            val intent = Intent(Intent.ACTION_CALL, encodedUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+                tm.placeCall(Uri.fromParts("tel", number, null), Bundle())
+            } catch (e: Exception) {
+                Toast.makeText(context, "Call failed: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }

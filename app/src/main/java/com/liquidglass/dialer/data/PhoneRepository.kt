@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.telephony.PhoneNumberUtils
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,26 +16,62 @@ import java.util.Locale
 data class ContactItem(
     val id: String,
     val name: String,
-    val number: String
+    val number: String,
+    val normalizedNumber: String,
+    val t9Key: String,
+    val sectionLetter: String
 )
 
 data class RecentCallItem(
     val id: String,
     val name: String,
     val number: String,
+    val isUnknown: Boolean,
     val type: Int,
     val formattedTime: String,
-    val durationSec: Long
+    val durationLabel: String
 )
 
 object PhoneRepository {
 
+    fun formatDisplayNumber(raw: String): String {
+        if (raw.length < 4 || raw.contains("*") || raw.contains("#")) return raw
+        return PhoneNumberUtils.formatNumber(raw, Locale.getDefault().country.ifBlank { "IN" }) ?: raw
+    }
+
+    private fun formatDuration(sec: Long, type: Int): String {
+        if (type == CallLog.Calls.MISSED_TYPE) return "Missed"
+        if (sec <= 0L) return if (type == CallLog.Calls.OUTGOING_TYPE) "Cancelled" else "Unanswered"
+        val m = sec / 60
+        val s = sec % 60
+        return if (m > 0) "${m}m ${s}s" else "${s}s"
+    }
+
+    private fun toT9(name: String): String {
+        val sb = StringBuilder(name.length)
+        for (ch in name.lowercase(Locale.ROOT)) {
+            val digit = when (ch) {
+                'a', 'b', 'c' -> '2'
+                'd', 'e', 'f' -> '3'
+                'g', 'h', 'i' -> '4'
+                'j', 'k', 'l' -> '5'
+                'm', 'n', 'o' -> '6'
+                'p', 'q', 'r', 's' -> '7'
+                't', 'u', 'v' -> '8'
+                'w', 'x', 'y', 'z' -> '9'
+                in '0'..'9' -> ch
+                else -> continue
+            }
+            sb.append(digit)
+        }
+        return sb.toString()
+    }
+
     suspend fun loadContacts(context: Context): List<ContactItem> = withContext(Dispatchers.IO) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
             != PackageManager.PERMISSION_GRANTED
-        ) {
-            return@withContext emptyList()
-        }
+        ) return@withContext emptyList()
+
         val list = mutableListOf<ContactItem>()
         val seen = HashSet<String>()
         val projection = arrayOf(
@@ -57,19 +94,20 @@ object PhoneRepository {
                 val rawNum = cursor.getString(numIdx)?.trim().orEmpty()
                 val normalized = rawNum.replace(Regex("[^0-9+]"), "")
                 if (name.isNotEmpty() && normalized.isNotEmpty() && seen.add("$name:$normalized")) {
-                    list.add(ContactItem(cursor.getString(idIdx), name, rawNum))
+                    val first = name.first().uppercaseChar()
+                    val letter = if (first in 'A'..'Z') first.toString() else "#"
+                    list.add(ContactItem(cursor.getString(idIdx), name, rawNum, normalized, toT9(name), letter))
                 }
             }
         }
         list
     }
 
-    suspend fun loadRecentCalls(context: Context, limit: Int = 80): List<RecentCallItem> = withContext(Dispatchers.IO) {
+    suspend fun loadRecentCalls(context: Context, limit: Int = 120): List<RecentCallItem> = withContext(Dispatchers.IO) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG)
             != PackageManager.PERMISSION_GRANTED
-        ) {
-            return@withContext emptyList()
-        }
+        ) return@withContext emptyList()
+
         val list = mutableListOf<RecentCallItem>()
         val formatter = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
         val projection = arrayOf(
@@ -95,16 +133,21 @@ object PhoneRepository {
             val durIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
             while (cursor.moveToNext() && list.size < limit) {
                 val number = cursor.getString(numIdx)?.trim().orEmpty()
-                val name = cursor.getString(nameIdx)?.takeIf { it.isNotBlank() } ?: number.ifEmpty { "Unknown" }
+                val cached = cursor.getString(nameIdx)?.trim()
+                val isUnknown = cached.isNullOrBlank()
+                val name = if (isUnknown) number.ifEmpty { "Unknown" } else cached!!
+                val type = cursor.getInt(typeIdx)
                 val dateMs = cursor.getLong(dateIdx)
+                val dur = cursor.getLong(durIdx)
                 list.add(
                     RecentCallItem(
                         id = cursor.getString(idIdx),
                         name = name,
                         number = number,
-                        type = cursor.getInt(typeIdx),
+                        isUnknown = isUnknown,
+                        type = type,
                         formattedTime = formatter.format(Date(dateMs)),
-                        durationSec = cursor.getLong(durIdx)
+                        durationLabel = formatDuration(dur, type)
                     )
                 )
             }
@@ -116,9 +159,8 @@ object PhoneRepository {
         if (phoneNumber.isBlank()) return "Unknown Caller"
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
             != PackageManager.PERMISSION_GRANTED
-        ) {
-            return phoneNumber
-        }
+        ) return phoneNumber
+
         return try {
             val uri = android.net.Uri.withAppendedPath(
                 ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
