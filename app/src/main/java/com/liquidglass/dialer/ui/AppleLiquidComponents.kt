@@ -181,7 +181,7 @@ fun GlasmioProgressiveTopBar(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (isCollapsed && progressiveBlurEnabled && !palette.reduceTransparency) {
+                if (false) {
                     Modifier.hazeChild(
                         state = hazeState,
                         style = HazeStyle(
@@ -229,7 +229,7 @@ fun GlasmioProgressiveTopBar(
                 .align(Alignment.CenterEnd)
                 .size(40.dp)
                 .scale(themeBtnScale)
-                .realLiquidGlass(hazeState = hazeState, palette = palette, shape = CircleShape, blurRadius = 18.dp)
+                .clip(CircleShape).background(palette.groupedCardBg.copy(alpha = 0.85f), CircleShape).border(0.85.dp, palette.glassRimMid, CircleShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
