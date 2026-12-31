@@ -49,7 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallMissed
@@ -1378,7 +1378,7 @@ private fun LiquidGlassStudioScreen(
                         .border(0.8.dp, palette.glassRimMid, CircleShape)
                         .clickable { onBack() }
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Back", tint = palette.primaryText, modifier = Modifier.size(18.dp).padding(start = 4.dp))
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = palette.primaryText, modifier = Modifier.size(18.dp).padding(start = 4.dp))
                 }
                 Text(
                     text = "${(settings.glassIntensity * 100f).roundToInt()}%",
@@ -1625,7 +1625,7 @@ private fun AppleContactCardScreen(
                 .clickable { onBack() }
                 .padding(horizontal = 14.dp)
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Back", tint = palette.primaryText, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = palette.primaryText, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(2.dp))
             Text("Back", color = palette.primaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
