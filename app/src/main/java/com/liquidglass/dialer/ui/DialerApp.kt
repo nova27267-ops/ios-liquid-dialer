@@ -179,7 +179,7 @@ fun DialerApp(
                 AnimatedContent(
                     targetState = activeScreen,
                     transitionSpec = {
-                        (fadeIn(tween(180)) + scaleIn(0.98f, tween(200))) togetherWith fadeOut(tween(130))
+                        (fadeIn(tween(180)) + scaleIn(animationSpec = tween(200), initialScale = 0.98f)) togetherWith fadeOut(tween(130))
                     },
                     label = "iosScreenSwitch"
                 ) { screen ->
