@@ -9,8 +9,13 @@ enum class ThemeMode { AUTO, DAY, NIGHT }
 enum class GlassStyle { CLEAR, TINTED }
 
 data class DialerSettingsState(
-    val themeMode: ThemeMode = ThemeMode.AUTO,
+    val themeMode: ThemeMode = ThemeMode.NIGHT,
     val glassStyle: GlassStyle = GlassStyle.CLEAR,
+    val glassIntensity: Float = 0.55f,
+    val topBarProgressiveBlur: Boolean = true,
+    val reduceTransparency: Boolean = false,
+    val separateSearchItem: Boolean = true,
+    val alwaysExpandNavBar: Boolean = false,
     val unifiedLayout: Boolean = true,
     val slideToAnswer: Boolean = true,
     val keypadTones: Boolean = true,
@@ -21,15 +26,15 @@ data class DialerSettingsState(
 )
 
 object DialerPrefs {
-    private const val PREFS_NAME = "ios26_liquid_glass_prefs"
+    private const val PREFS_NAME = "ios27_glasmio_dialer_prefs"
     private val _state = MutableStateFlow(DialerSettingsState())
     val state: StateFlow<DialerSettingsState> = _state.asStateFlow()
 
     fun load(context: Context) {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val mode = runCatching {
-            ThemeMode.valueOf(sp.getString("themeMode", ThemeMode.AUTO.name) ?: ThemeMode.AUTO.name)
-        }.getOrDefault(ThemeMode.AUTO)
+            ThemeMode.valueOf(sp.getString("themeMode", ThemeMode.NIGHT.name) ?: ThemeMode.NIGHT.name)
+        }.getOrDefault(ThemeMode.NIGHT)
         val glass = runCatching {
             GlassStyle.valueOf(sp.getString("glassStyle", GlassStyle.CLEAR.name) ?: GlassStyle.CLEAR.name)
         }.getOrDefault(GlassStyle.CLEAR)
@@ -38,6 +43,11 @@ object DialerPrefs {
         _state.value = DialerSettingsState(
             themeMode = mode,
             glassStyle = glass,
+            glassIntensity = sp.getFloat("glassIntensity", 0.55f).coerceIn(0f, 1f),
+            topBarProgressiveBlur = sp.getBoolean("topBarProgressiveBlur", true),
+            reduceTransparency = sp.getBoolean("reduceTransparency", false),
+            separateSearchItem = sp.getBoolean("separateSearchItem", true),
+            alwaysExpandNavBar = sp.getBoolean("alwaysExpandNavBar", false),
             unifiedLayout = sp.getBoolean("unifiedLayout", true),
             slideToAnswer = sp.getBoolean("slideToAnswer", true),
             keypadTones = sp.getBoolean("keypadTones", true),
@@ -54,6 +64,11 @@ object DialerPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString("themeMode", next.themeMode.name)
             .putString("glassStyle", next.glassStyle.name)
+            .putFloat("glassIntensity", next.glassIntensity)
+            .putBoolean("topBarProgressiveBlur", next.topBarProgressiveBlur)
+            .putBoolean("reduceTransparency", next.reduceTransparency)
+            .putBoolean("separateSearchItem", next.separateSearchItem)
+            .putBoolean("alwaysExpandNavBar", next.alwaysExpandNavBar)
             .putBoolean("unifiedLayout", next.unifiedLayout)
             .putBoolean("slideToAnswer", next.slideToAnswer)
             .putBoolean("keypadTones", next.keypadTones)

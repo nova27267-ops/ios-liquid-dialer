@@ -65,9 +65,11 @@ import com.liquidglass.dialer.ui.AppleKeypadButton
 import com.liquidglass.dialer.ui.ApplePalette
 import com.liquidglass.dialer.ui.CallPosterBackdrop
 import com.liquidglass.dialer.ui.SlideToAnswerLiquidPill
-import com.liquidglass.dialer.ui.iosLiquidGlass
 import com.liquidglass.dialer.ui.iosTintedGlassButton
+import com.liquidglass.dialer.ui.realLiquidGlass
 import com.liquidglass.dialer.ui.rememberApplePalette
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -87,7 +89,7 @@ class CallActivity : ComponentActivity() {
         setContent {
             val state by CallManager.uiState.collectAsState()
             val settings by DialerPrefs.state.collectAsState()
-            val palette = rememberApplePalette(ThemeMode.NIGHT, settings.glassStyle)
+            val palette = rememberApplePalette(ThemeMode.NIGHT, settings.glassStyle, settings.glassIntensity, settings.reduceTransparency)
 
             LaunchedEffect(state.state) {
                 if (state.state == SimpleCallState.DISCONNECTED || state.state == SimpleCallState.IDLE) {
@@ -132,9 +134,7 @@ class CallActivity : ComponentActivity() {
 
     private fun releaseProximityLock() {
         try {
-            if (proximityWakeLock?.isHeld == true) {
-                proximityWakeLock?.release()
-            }
+            if (proximityWakeLock?.isHeld == true) proximityWakeLock?.release()
         } catch (_: Exception) {
         }
         proximityWakeLock = null
@@ -155,6 +155,7 @@ private fun AppleCallScreen(
     isOnHold: Boolean
 ) {
     val context = LocalContext.current
+    val hazeState = remember { HazeState() }
     var elapsedSec by remember { mutableLongStateOf(0L) }
     var showKeypad by remember { mutableStateOf(false) }
     var showQuickReplies by remember { mutableStateOf(false) }
@@ -185,7 +186,7 @@ private fun AppleCallScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        CallPosterBackdrop()
+        CallPosterBackdrop(modifier = Modifier.haze(state = hazeState))
 
         Column(
             modifier = Modifier
@@ -200,26 +201,12 @@ private fun AppleCallScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(top = 26.dp)
             ) {
-                Text(
-                    text = statusText,
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Text(statusText, color = Color.White.copy(alpha = 0.78f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = callerName,
-                    color = Color.White,
-                    fontSize = 35.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(callerName, color = Color.White, fontSize = 35.sp, fontWeight = FontWeight.Bold)
                 if (phoneNumber.isNotBlank() && phoneNumber != callerName) {
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = phoneNumber,
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 15.sp
-                    )
+                    Text(phoneNumber, color = Color.White.copy(alpha = 0.72f), fontSize = 15.sp)
                 }
                 Spacer(Modifier.height(20.dp))
                 Box(
@@ -227,7 +214,7 @@ private fun AppleCallScreen(
                     modifier = Modifier
                         .size(94.dp)
                         .scale(if (callState == SimpleCallState.RINGING) pulse else 1f)
-                        .iosLiquidGlass(palette = palette, shape = CircleShape)
+                        .realLiquidGlass(hazeState = hazeState, palette = palette, shape = CircleShape)
                 ) {
                     Text(
                         text = callerName.firstOrNull()?.uppercase() ?: "#",
@@ -239,10 +226,7 @@ private fun AppleCallScreen(
             }
 
             AnimatedVisibility(visible = showQuickReplies && callState == SimpleCallState.RINGING) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf(
                         "Sorry, I can't talk right now.",
                         "I'm on my way.",
@@ -251,7 +235,7 @@ private fun AppleCallScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .iosLiquidGlass(palette = palette, shape = RoundedCornerShape(20.dp))
+                                .realLiquidGlass(hazeState = hazeState, palette = palette, shape = RoundedCornerShape(20.dp))
                                 .clickable { CallManager.rejectWithSms(context, msg) }
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
@@ -262,46 +246,26 @@ private fun AppleCallScreen(
             }
 
             AnimatedVisibility(visible = showKeypad && callState != SimpleCallState.RINGING) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    listOf(
-                        listOf("1", "2", "3"),
-                        listOf("4", "5", "6"),
-                        listOf("7", "8", "9"),
-                        listOf("*", "0", "#")
-                    ).forEach { row ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("*", "0", "#")).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             row.forEach { d ->
-                                AppleKeypadButton(
-                                    digit = d,
-                                    letters = "",
-                                    palette = palette,
-                                    hapticEnabled = hapticEnabled,
-                                    size = 62.dp,
-                                    onClick = { CallManager.playDtmf(d[0]) }
-                                )
+                                AppleKeypadButton(d, "", palette, hapticEnabled, size = 62.dp, onClick = { CallManager.playDtmf(d[0]) })
                             }
                         }
                     }
                 }
             }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
                 if (callState == SimpleCallState.RINGING) {
-                    CallGlassAction(Icons.Rounded.Message, "Message", showQuickReplies, palette) {
+                    CallGlassAction(Icons.Rounded.Message, "Message", showQuickReplies, hazeState, palette) {
                         showQuickReplies = !showQuickReplies
                     }
                     Spacer(Modifier.height(16.dp))
 
                     if (slideToAnswer) {
-                        SlideToAnswerLiquidPill(palette = palette, onAnswered = { CallManager.answer() })
+                        SlideToAnswerLiquidPill(hazeState = hazeState, palette = palette, onAnswered = { CallManager.answer() })
                         Spacer(Modifier.height(20.dp))
                         Box(
                             contentAlignment = Alignment.Center,
@@ -336,10 +300,10 @@ private fun AppleCallScreen(
                     }
                 } else {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        CallGlassAction(Icons.Rounded.MicOff, "Mute", isMuted, palette) { CallManager.toggleMute() }
-                        CallGlassAction(Icons.Rounded.Dialpad, "Keypad", showKeypad, palette) { showKeypad = !showKeypad }
-                        CallGlassAction(Icons.Rounded.VolumeUp, "Speaker", isSpeakerOn, palette) { CallManager.toggleSpeaker() }
-                        CallGlassAction(Icons.Rounded.Pause, "Hold", isOnHold, palette) { CallManager.toggleHold() }
+                        CallGlassAction(Icons.Rounded.MicOff, "Mute", isMuted, hazeState, palette) { CallManager.toggleMute() }
+                        CallGlassAction(Icons.Rounded.Dialpad, "Keypad", showKeypad, hazeState, palette) { showKeypad = !showKeypad }
+                        CallGlassAction(Icons.Rounded.VolumeUp, "Speaker", isSpeakerOn, hazeState, palette) { CallManager.toggleSpeaker() }
+                        CallGlassAction(Icons.Rounded.Pause, "Hold", isOnHold, hazeState, palette) { CallManager.toggleHold() }
                     }
 
                     Spacer(Modifier.height(26.dp))
@@ -364,6 +328,7 @@ private fun CallGlassAction(
     icon: ImageVector,
     label: String,
     active: Boolean,
+    hazeState: HazeState,
     palette: ApplePalette,
     onClick: () -> Unit
 ) {
@@ -374,16 +339,11 @@ private fun CallGlassAction(
                 .size(64.dp)
                 .then(
                     if (active) Modifier.iosTintedGlassButton(Color.White, CircleShape)
-                    else Modifier.iosLiquidGlass(palette = palette, shape = CircleShape)
+                    else Modifier.realLiquidGlass(hazeState = hazeState, palette = palette, shape = CircleShape)
                 )
                 .clickable(onClick = onClick)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (active) Color.Black else Color.White,
-                modifier = Modifier.size(25.dp)
-            )
+            Icon(icon, label, tint = if (active) Color.Black else Color.White, modifier = Modifier.size(25.dp))
         }
         Spacer(Modifier.height(6.dp))
         Text(label, color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)

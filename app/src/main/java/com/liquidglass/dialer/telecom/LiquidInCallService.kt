@@ -67,7 +67,6 @@ class LiquidInCallService : InCallService() {
             if (settings.announceCaller) announceCaller("Incoming call from $callerName")
         }
 
-        // Launch CallActivity + post Full-Screen Intent notification (critical for Android 12 lock screen)
         val intent = Intent(this, CallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
@@ -132,8 +131,7 @@ class LiquidInCallService : InCallService() {
                 .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
                 .build()
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.notify(NOTIF_ID, notif)
+            getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notif)
         } catch (_: Exception) {
         }
     }

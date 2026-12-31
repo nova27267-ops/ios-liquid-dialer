@@ -159,6 +159,18 @@ object CallManager {
         }
     }
 
+    fun shareContact(context: Context, name: String, number: String) {
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "$name: $number")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(send, "Share Contact").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+        }
+    }
+
     fun toggleMute() {
         val next = !_uiState.value.isMuted
         inCallService?.setMuted(next)
